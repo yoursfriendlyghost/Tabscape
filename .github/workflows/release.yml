@@ -1,0 +1,75 @@
+# Builds Tabscape.exe on GitHub's servers.
+# - Every push: the files are under the run's "Artifacts" (Actions tab)
+# - Push a tag like v2.1.0: also creates a GitHub Release with them attached
+#
+# Two exes come out:
+#   Tabscape.exe        - the normal one
+#   Tabscape-small.exe  - the same app squeezed with UPX (about a third of the size). It unpacks
+#                            itself when it starts. Some antivirus tools are suspicious of packed
+#                            exes, so the normal one is the main download.
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  UPX_VERSION: "4.2.4"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rust-src
+      - uses: Swatinem/rust-cache@v2
+
+      # Rebuilds Rust's standard library tuned for size as well (saves a few hundred KB).
+      # RUSTC_BOOTSTRAP lets the normal (stable) Rust use this option.
+      - name: Build
+        env:
+          RUSTC_BOOTSTRAP: "1"
+        run: >
+          cargo build --release --target x86_64-pc-windows-msvc
+          -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size
+
+      - name: Collect files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/tabscape.exe dist/Tabscape.exe
+          Copy-Item uninstall.bat dist/uninstall.bat
+
+      - name: Make the small exe (UPX)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $zip = "upx.zip"
+          Invoke-WebRequest "https://github.com/upx/upx/releases/download/v$env:UPX_VERSION/upx-$env:UPX_VERSION-win64.zip" -OutFile $zip
+          Expand-Archive $zip -DestinationPath upx
+          $upx = Get-ChildItem upx -Recurse -Filter upx.exe | Select-Object -First 1
+          Copy-Item dist/Tabscape.exe dist/Tabscape-small.exe
+          & $upx.FullName --best --lzma dist/Tabscape-small.exe
+
+      - name: Sizes
+        shell: pwsh
+        run: |
+          Get-ChildItem dist/*.exe | ForEach-Object { "{0}: {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tabscape
+          path: dist/*
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Tabscape ${{ github.ref_name }}
+          generate_release_notes: true
+          files: dist/*

@@ -1,0 +1,202 @@
+Tabscape 2.4 - test checklist
+================================
+Unzip over the Tabscape folder, run build.bat, start the new exe.
+
+BUILD
+[ ] build.bat finishes with no errors
+[ ] Settings shows version 2.4.0
+
+SEARCH - basics
+[ ] Typing: desktops + widgets disappear, the panel becomes search bar + results that rise in from below
+[ ] Matching windows are in the left list ("Window · Discord · Desktop 2"); Enter switches to them
+[ ] → on a window: Open / Close window
+[ ] Esc: back to the normal overview
+[ ] "res" → Restart (icon), first Enter asks "Press Enter again"; "lock" → Lock; "wifi" → Wi-Fi settings
+[ ] Type anything: widgets fade out, APPS + FILES lists fade in
+[ ] Esc clears the search: widgets come back
+[ ] Capsule shows counts ("1 window · 2 apps · 3 files")
+[ ] Matching windows still light up / dim like before
+
+APPS
+[ ] Start menu apps show (first open may take ~1 s)
+[ ] App icons show (not blank) - Discord too
+[ ] Store apps show (e.g. Calculator, Settings)
+[ ] Enter opens a NEW copy, even if one is open
+[ ] Apps you open a few times move up for the same letters
+[ ] ">" alone shows pinned + most-used apps
+[ ] Shift+Enter runs as admin (UAC prompt)
+
+EVERYTHING (if you have it running)
+[ ] FILES list says "from Everything" in its top-right corner
+[ ] Results are instant and from all drives; no AppData / Windows junk
+[ ] ext:pdf  or  *.docx  works (Everything syntax)
+[ ] Quit Everything: search falls back to Tabscape's own index (no "from Everything")
+[ ] Type "index": first line says whether Everything is running
+
+FILES - own index (with Everything closed; now the whole PC)
+[ ] First run: FILES says "indexing…", then results appear (your user folder ~a few seconds,
+    other drives D:\ E:\ etc. a minute or two)
+[ ] Finds files anywhere in C:\Users\<you> (e.g. a Projects folder) and on D:\, E:\...
+[ ] Does NOT show Windows / Program Files / AppData junk
+[ ] Lists scroll: ↓ past the last visible row keeps going; mouse wheel scrolls; scroll bar on the right
+[ ] Files load more as you scroll near the end ("1-6 of 77789" in the corner)
+[ ] Typing feels smooth now (files arrive a moment later, typing never waits)
+[ ] Restart the app: file results show instantly (index.db + index-drives.db in %AppData%\Tabscape)
+[ ] Create a new file in Documents/Downloads, wait ~20 s: it shows in search
+[ ] Task Manager: close the panel, wait 5 s - Tabscape memory drops (tell me the number)
+[ ] Apps opened from search show as their OWN entry in Task Manager (not under tabscape)
+[ ] File icons show (pdf, docx, folder...)
+[ ] Enter opens a file; Enter on a folder opens Explorer
+[ ] Ctrl+Enter opens the containing folder
+
+TABS
+[ ] Chrome/Edge open with several tabs: type part of a tab's title (not the active one):
+    the browser window lights up and its title shows "⧉ <that tab>"
+[ ] Enter on it: browser comes up ON THAT TAB
+[ ] Same with File Explorer tabs (folder names), and Firefox / Zen (incl. tabs in folders, pinned ones)
+[ ] Type "tabs": lists every tab search can find (if Blue Box isn't there, tell me)
+[ ] Opening the panel still feels instant with many browser windows
+
+KEYS
+[ ] Ctrl+C on a file (or app) copies the FILE: paste in Explorer / WhatsApp works
+[ ] Drag a file row out of the panel and drop it on the desktop / a folder / a chat
+[ ] Type gibberish (e.g. qqzxw): "ALL IN HIS MIND" shows instead of the lists
+[ ] While a matching WINDOW is highlighted, ←/→ move between windows (not the text cursor)
+[ ] Ctrl+←/→ still moves the text cursor
+[ ] App → menu: "Pin to the top" - app shows first with 📌 next time; "Unpin" undoes it
+[ ] App → menu: "Hide from search" - app disappears; type "unhide", Enter brings it back
+[ ] Down / Tab moves from windows into APPS, then FILES
+[ ] Up from the first app goes back to the windows
+[ ] Left/Right still move the text cursor while a window is selected
+[ ] → opens the actions menu; ↑↓ moves in it; Enter runs; ← closes
+[ ] Alt+1..6 runs an action without opening the menu
+[ ] Copy path: hint line says "Path copied", paste somewhere works
+[ ] Copy file: paste in Explorer copies the file
+[ ] Open with…, Properties, Open containing folder, Open in Terminal all work
+[ ] Right-click a folder: its contents list; → goes deeper; ← goes back; Enter opens
+[ ] Right-click a file / app: actions menu
+[ ] Mouse click on any result opens it
+[ ] ">spo" shows apps only, "/spo" files only
+
+KEYWORDS
+[ ] kill            - NO CRASH any more; ALL running apps, scroll down for more, one line each (Discord = 1 line, N processes)
+[ ] kill disc       - Enter ends Discord; "Ended Discord" shows; list refreshes
+[ ] = 12*(3+4)      - shows 84; Enter copies it
+[ ] = 15% of 80     - shows 12
+[ ] g rust slint    - Enter opens Google in browser
+[ ] yt lofi         - Enter opens YouTube
+[ ] run notepad     - opens Notepad; Shift+Enter asks for admin
+[ ] set wifi        - opens Wi-Fi settings
+[ ] note buy milk   - added to Notes widget, search clears
+[ ] timer 90s       - Timer widget starts at 01:30
+
+SYSTEM WIDGET
+[ ] Turn on in Settings > Widgets (or ✎ checklist)
+[ ] CPU / Memory / Disk bars move every second
+[ ] Uptime shows ("up 3h 12m")
+[ ] Works in Free layout capsules too
+
+LOOKS
+[ ] Settings window: new look (cards, switches, pill choices) - everything still saves
+[ ] Themes: Basalt, Moss, Dusk, Ember, Abyss, Glacier, Linen; 6 accent colours (Azure, Jade, Saffron, Coral, Orchid, Volt)
+[ ] Type "settings" (or "overview"): "Tabscape settings" row opens the Settings window
+[ ] No keyboard hint line at the bottom (only short messages like "Path copied")
+[ ] No Windows error sound while typing in search (also right after switching windows)
+[ ] Search → menu pops in smoothly; widget ✎ list fades in; "ALL IN HIS MIND" fades in
+[ ] Panel opens with a soft fade + slight zoom; closes with a quick fade (no flash)
+[ ] Select a stacked tile (badge "2") with the keyboard and press Enter: the stack view opens
+[ ] Stack view zooms in, its windows appear one after another; the panel behind dims
+[ ] Esc / clicking a window: stack fades out, panel brightens again
+[ ] Overlays (Clean Meter, FPS counters...) no longer show as windows in the grid
+[ ] One desktop: its box is centred over the widget row (not stuck to the left)
+[ ] Widget titles (NOW PLAYING, SYSTEM...) and APPS/FILES are coloured, per theme
+[ ] Settings > Theme > Blossom: branches with blossoms top-right and bottom-left, behind everything
+
+WINDOWS KEY (Settings > Windows key opens it)
+[ ] Tap, tap, tap: opens, closes, opens - Start never appears
+[ ] Tap Win alone: Tabscape opens, Start menu does NOT
+[ ] Tap Win again: it closes
+[ ] Win+E, Win+D, Win+Shift+S, Win+V, Win+Tab still work normally
+[ ] Start button (click) still opens Start
+[ ] Turn the setting off: Win opens Start again
+
+FILES - PROGRAMS
+[ ] An .exe found in FILES (e.g. cleanmeter.exe) starts when you press Enter
+[ ] Shift+Enter / → "Run as administrator" on an .exe asks for admin
+
+NOT BROKEN (old stuff)
+[ ] Typing 1-9 with no search still switches desktops
+[ ] Drag apps between desktops, snap picker, stacks, edit mode
+[ ] Battery / weather / music / calendar widgets still fine
+[ ] Panel size looks right when the search starts and ends
+
+If something fails: screenshot + %AppData%\Tabscape\error.log (if there is one).
+
+--- Latest additions ---
+[ ] First launch (delete %AppData%\Tabscape\.welcomed): welcome page shows Alt + `
+[ ] Welcome / Settings > General > Shortcut: Change -> press Ctrl+Alt+Space -> saved, works right away
+[ ] Recording: Esc / Cancel keeps the old shortcut; a key without Ctrl/Alt/Shift/Win is refused
+[ ] Windows key: tap opens, tap closes, tap opens... Start never opens; Win+E / Win+D still work
+[ ] Windows key: overview takes focus (can type straight away, no black flash)
+[ ] Search panel sits centred on screen; clearing the search puts it back
+[ ] Arrow keys: highlight glides in results, grid and stack view; lists scroll smoothly
+[ ] Pin a file (-> on it > Pin): shows first with "Pinned"; "/" alone lists pinned files; Unpin works
+[ ] Search with no matching apps: files take the full width (and the reverse)
+
+=== Drop 3 (to-do items) - test these ===
+[ ] Type part of an app's name that's only found as an .exe (e.g. AyuGram): it shows under APPS and opens
+[ ] Pin an app, then search it: it's the first row (above windows/sys/settings) and Enter opens it
+[ ] Type "shut", "rest", "slee", "lock": these show without a keyword
+[ ] Type "blue" / "display": no Settings pages; "sys blue" / "sys display": they show
+[ ] Search "sleep", Enter: PC sleeps (or the screen turns off on Modern Standby laptops); if not, send error.log
+[ ] Music widget with YTM in the tray: Play/Pause and Next work; if not, send error.log (it logs "music: ...")
+[ ] Music widget with the window open: Play/Pause works on the first tap every time
+[ ] Zen: search a tab title, Enter: Zen opens on that tab (only tabs in the current workspace)
+
+WORKSPACES
+[ ] Open 2-3 apps on a desktop, type "save work", Enter: note says it's saved
+[ ] "save" alone: "Type a name" row, Enter does nothing
+[ ] "save work" again: row says "Replace 'work' (N apps)"
+[ ] "ws": every workspace listed with its app count; "ws wo": narrowed, the exact name "work" first
+[ ] "ws work", Enter: a new desktop, you're on it, its apps open there
+[ ] A single-instance app (Spotify / Discord) in a workspace: it comes forward on its old desktop (expected)
+[ ] Settings > Workspaces: "work" is there with its apps and icons
+[ ] New workspace, rename it, Add app (type, click), remove one with x, Save: "ws <new name>" finds it with those apps
+[ ] Delete a workspace, Save: "ws" no longer lists it
+[ ] Uninstall/rename an app's exe in a workspace, "ws" it: the rest open, error.log says which was skipped
+[ ] Minimal build: Settings shows Workspaces, ws/save work
+[ ] Old config.json (no Workspaces) loads with every other setting kept
+
+CLEANER SEARCH
+[ ] Search with Everything running: no "from Everything" above FILES; "1-8 of N" still shows when FILES scrolls
+[ ] The search capsule shows no match count, and is no wider than the text needs
+[ ] Type gibberish: "nothing found" still shows
+
+NEW THEMES (both builds)
+[ ] Settings > Look shows the 7 themes in both the normal and the minimal build; each one changes the Settings window at once
+[ ] Each theme, Save, open the overview: tiles, current desktop, hover, search results and menus readable
+[ ] Abyss: panel and tiles pure black; current desktop and hover glow teal
+[ ] Glacier and Linen (light): text dark and readable, search capsule readable
+[ ] An old config with Theme "Midnight" opens as Basalt
+
+SWITCHER
+[ ] Alt+` tapped once: overview opens and stays open; Alt+` again closes it
+[ ] Hold Alt, ` ` (twice), let go: you are on the next tile after your current window (screen order)
+[ ] With windows on desktops 1 and 2: holding Alt, ` steps through desktop 1's tiles, then desktop 2's
+[ ] Alt+Tab, let go; Alt+Tab again (and a third time): Tabscape each time, never Windows' switcher
+[ ] Hold Alt, ` ` `, let go: the one before that; Esc while holding Alt: overview closes, nothing switches
+[ ] Alt+Tab works with no setting to turn on (Settings > General has no Alt+Tab toggle); error.log gets no "alttab:" lines
+[ ] Letting go of Alt never leaves an app with its menu bar underlined (Notepad, Explorer)
+[ ] An admin window in front: Windows own Alt+Tab shows (expected)
+
+GHOST TEXT + FUZZY
+[ ] Type "chr": "ome" shows greyed after it; Tab: "chrome", cursor at the end; Tab again: next section as before
+[ ] Type "chr", press right arrow: same fill-in; right arrow again: actions menu / windows as before
+[ ] Type "vsc": Visual Studio Code is listed; "ntpd": Notepad listed below the closer matches
+[ ] "kill chr" or ">chr": no ghost text
+[ ] The capsule is wide enough for text + ghost
+
+EVERYTHING INSTALL
+[ ] Everything installed: Settings > General says "Installed"; no Install button; first-run window has no offer
+[ ] Not installed (rename the Everything folder, quit Everything): Settings shows Install; it opens a console running winget
+[ ] First run (delete %AppData%\Tabscape\.welcomed) without Everything: Welcome shows "Install Everything", the window fits it

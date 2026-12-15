@@ -79,8 +79,6 @@ pub fn open(app: &Shared, dragged: WinInfo, x: f32, y: f32) {
         if h != 0 {
             let (dark, border) = (app.borrow().theme.dark, app.borrow().theme.border_bgr());
             win::style_overlay(h, dark, border);
-            win::native_hide(h);
-            win::native_show(h);
             app.borrow_mut().picker_hwnd = h;
         }
     }

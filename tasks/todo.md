@@ -1,31 +1,31 @@
-# Tasks: Workspaces (SPEC.md)
+# Tasks: Tabscape 1.0 review fixes
 
-- [x] 1. Data model
-  - Acceptance: `Workspace { name, apps }` + `Config.workspaces: Vec<Workspace>` (PascalCase, `default`). An old config.json without `Workspaces` loads with an empty list, and a config with it round-trips.
-  - Verify: `cargo test` (new tests in config.rs)
-  - Files: src/config.rs
+- [x] T1. Daily workspaces don't pile up desktops
+  - Acceptance: opening a workspace names its new desktop after the workspace. The daily open switches to a desktop that already has that name (and starts only the workspace's apps that aren't running) instead of making a new one.
+  - Verify: unit test for picking the desktop by name (a pure fn over the list of names). Manual: restart twice on "the same morning" by setting `DailyOpened` back, and the desktop count stays the same.
+  - Files: src/overview.rs (open_workspace), src/workspaces.rs, src/win.rs
 
-- [x] 2. Pure logic: `src/workspaces.rs`
-  - Acceptance: `matches()` puts an exact match (ignoring case) first, then follows `apps::rank`. `ids_for()` maps window exes to Start-menu ids, falls back to the exe path, skips duplicates and WinOverview. `put()` adds or replaces by name (ignoring case).
-  - Verify: `cargo test` (tests in the module)
-  - Files: src/workspaces.rs (new), src/main.rs (`mod workspaces;`)
+- [x] T2. Recent files read off the UI thread
+  - Acceptance: `files::recent` runs on a background thread when the overview opens. "/" reads the cached list. Opening the overview never waits on the Recent folder.
+  - Verify: `cargo test`. Manual: "/" shows recent files, and there's no pause on open.
+  - Files: src/files.rs, src/search.rs, src/overview.rs (show)
 
-- [x] 3. Keywords `ws` / `save` (not cfg-gated)
-  - Acceptance: `detect("ws work")` → `Kind::Workspace`, `detect("save work")` → `Kind::Save`, `detect("wsx")` → None. `build_with` gives the heading, and `save` with no name gives a "Type a name" row. Glyphs are added to `kind_glyph`, and plural labels to the overview's count.
-  - Verify: `cargo test` (extend `keywords()`)
-  - Files: src/commands.rs, src/overview.rs (~1466 count labels)
+- [x] T3. Window search: typos only from 5 letters
+  - Acceptance: "code" doesn't match node.exe windows. "dicsord" still matches Discord windows and the app.
+  - Verify: test `near_word("node", "code") == false` for the window threshold. The existing fuzzy test still passes.
+  - Files: src/apps.rs, src/overview.rs
 
-- [x] 4. Rows + actions in the overview
-  - Acceptance: `ws` lists workspaces (name · N apps), or "No workspaces yet: type save <name>". `save x` shows "Save N apps on this desktop as 'x'" or "Replace 'x' (N apps)". Enter on `ws` makes a desktop, switches to it, hides, and launches the apps (a missing one is logged and skipped). Enter on `save` writes the config and shows a note.
-  - Verify: run it by hand: `save work` → `ws work` on a new desktop
+- [x] T4. Stack limit as a tested function
+  - Acceptance: `split_small(stacks, limit)` is used by `rebuild`. Tests cover limit 1 (same as before), 3 (2–3 windows split, 4 stack) and 10.
+  - Verify: `cargo test`. Changing `<=` to `<` makes a test fail.
   - Files: src/overview.rs
 
-- [x] 5. Settings → Workspaces page
-  - Acceptance: a sidebar entry between Privacy and About (About moves to page 6). It lists workspaces with an editable name, app chips with ×, and "Add app" (a searchable Start-menu list), plus "New workspace" and "Delete". The note line mentions single-instance apps. Saved by the existing `save_settings`. The page shows in the minimal build too.
-  - Verify: manual: create → `ws` finds it, `save` → appears here, delete → gone after Save
-  - Files: ui/app.slint, src/main.rs
+- [x] T5. On-screen verification (needs the user's go-ahead; check VALORANT first)
+  - Acceptance: no Tabscape taskbar button while it's open. A stack opens on the first click and leaves no taskbar icon. Right-click renames a desktop and Task View shows the name. "/" shows recent files. "dicsord" finds Discord. Win+Q as the close key closes the highlighted window without opening Start. The stack-limit slider works. The new × buttons are centred. What's new shows once.
+  - Verify: screenshots of each.
+  - Files: none (fixes found here go back into T1–T4 style tasks)
 
-- [x] 6. Docs, checklist, both builds
-  - Acceptance: the README "Use it" section has `ws` / `save` and the single-instance note. Manual checklist lines are added. The `commands.rs` header comment lists both keywords. TODO item 1 is marked done.
-  - Verify: `cargo test`, `cargo build --release`, `cargo build --release --features minimal`, and the checklist passes
-  - Files: README.md, CHECKLIST-2.4.txt, src/commands.rs, WinOverview-TODO.md
+- [ ] T6. Release (only when the user says)
+  - Acceptance: commit to main, push, tag `v1.0.0`. The GitHub Actions build attaches Tabscape.exe and Tabscape-small.exe to the release.
+  - Verify: `gh release view v1.0.0` lists both exes.
+  - Files: none

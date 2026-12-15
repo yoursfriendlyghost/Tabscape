@@ -76,6 +76,53 @@ pub struct Status {
 
 pub type Shared = Arc<RwLock<Both>>;
 
+/// The recent files as last read (`refresh_recent`), for "/" on its own.
+static RECENT: std::sync::Mutex<Vec<Hit>> = std::sync::Mutex::new(Vec::new());
+
+/// Read the recent files again, in the background (the Recent folder can hold thousands of
+/// shortcuts, each resolved through the shell: too slow for the panel's thread).
+pub fn refresh_recent() {
+    let _ = std::thread::Builder::new().name("recent".into()).spawn(|| {
+        let list = recent(15);
+        *RECENT.lock().unwrap_or_else(|e| e.into_inner()) = list;
+    });
+}
+
+/// The recent files from the last `refresh_recent`.
+pub fn recent_cached() -> Vec<Hit> {
+    RECENT.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The files and folders you opened lately, newest first: Windows keeps a shortcut to each in
+/// its Recent folder.
+fn recent(max: usize) -> Vec<Hit> {
+    let Some(dir) = std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join(r"Microsoft\Windows\Recent")) else {
+        return Vec::new();
+    };
+    let mut links: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")))
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .collect();
+    links.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut out: Vec<Hit> = Vec::new();
+    // only the newest few are resolved (each takes a moment)
+    for (_, lnk) in links.into_iter().take(max * 2) {
+        let Some(path) = crate::apps::shortcut_target(&lnk) else { continue };
+        if out.iter().any(|h| h.path == path) {
+            continue;
+        }
+        let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().to_string());
+        out.push(Hit { name, dir: path.is_dir(), path, pinned: false });
+        if out.len() == max {
+            break;
+        }
+    }
+    out
+}
+
 #[derive(Clone)]
 pub struct Hit {
     pub name: String,

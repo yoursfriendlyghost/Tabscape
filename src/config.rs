@@ -9,11 +9,15 @@ use std::path::PathBuf;
 pub struct Config {
     /// e.g. "Alt+Tab" (the default: caught by src/alttab.rs), "Alt+`", "Ctrl+Alt+Space"
     pub hotkey: String,
+    /// Closes the highlighted window while the overview is open ("Win+Q"; "" for none)
+    pub close_key: String,
     /// "#RRGGBB"
     pub accent_color: String,
     /// Gap above the panel, as % of the screen height
     pub top_margin_percent: f64,
     pub desktops_per_row: u32,
+    /// An app's windows on one desktop stack into one tile when there are more than this
+    pub stack_after: u32,
     pub open_on_mouse_monitor: bool,
     /// "icons" or "previews" (live previews)
     pub mode: String,
@@ -69,6 +73,8 @@ pub struct Config {
     pub app_uses: std::collections::HashMap<String, u32>,
     /// Named lists of apps: `ws <name>` opens one on a new desktop, `save <name>` makes one
     pub workspaces: Vec<Workspace>,
+    /// The day ("2026-12-14") the "every morning" workspaces last opened
+    pub daily_opened: String,
 }
 
 /// A named list of apps; `ws <name>` opens them on a new desktop.
@@ -78,6 +84,8 @@ pub struct Workspace {
     pub name: String,
     /// App ids (`App::parsing`), or an exe path for apps not in the Start menu
     pub apps: Vec<String>,
+    /// Opens by itself every morning: the first time Tabscape starts that day (signing in)
+    pub daily: bool,
 }
 
 /// A capsule in the Free layout: one or more widgets side by side (or stacked), moved together.
@@ -103,9 +111,11 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             hotkey: "Alt+Tab".into(),
+            close_key: "Ctrl+W".into(),
             accent_color: "#4BA3FF".into(),
             top_margin_percent: 10.0,
             desktops_per_row: 5,
+            stack_after: 1,
             open_on_mouse_monitor: true,
             mode: "icons".into(),
             hover_preview: true,
@@ -133,6 +143,7 @@ impl Default for Config {
             one_desktop: false,
             search_mode: "dim".into(),
             workspaces: Vec::new(),
+            daily_opened: String::new(),
         }
     }
 }
@@ -140,7 +151,7 @@ impl Default for Config {
 pub fn folder() -> PathBuf {
     let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
     let new = base.join("Tabscape");
-    let old = base.join("WinOverview"); // the app's name before 2.5: bring its settings along once
+    let old = base.join("WinOverview"); // the app's name before Tabscape: bring its settings along once
     if !new.exists() && old.exists() {
         let _ = std::fs::rename(&old, &new);
     }
@@ -207,6 +218,7 @@ impl Config {
             log("config.json was missing or damaged: the settings came from config.backup.json");
         }
         c.desktops_per_row = c.desktops_per_row.clamp(1, 10);
+        c.stack_after = c.stack_after.clamp(1, 10);
         c.top_margin_percent = c.top_margin_percent.clamp(0.0, 40.0);
         c.timer_minutes = c.timer_minutes.clamp(1, 180);
         if c.orientation.eq_ignore_ascii_case("free") {
@@ -446,7 +458,7 @@ mod tests {
     #[test]
     fn workspaces_round_trip() {
         let mut c = Config::default();
-        c.workspaces.push(Workspace { name: "work".into(), apps: vec!["Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".into(), r"C:\Tools\x.exe".into()] });
+        c.workspaces.push(Workspace { name: "work".into(), apps: vec!["Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".into(), r"C:\Tools\x.exe".into()], daily: true });
         let v = serde_json::to_value(&c).unwrap();
         assert!(v.get("Workspaces").is_some());
         assert_eq!(from_value_forgiving(v).workspaces, c.workspaces);

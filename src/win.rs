@@ -126,6 +126,27 @@ fn window_text(w: HWND) -> String {
     }
 }
 
+/// The window in front covers its whole monitor: a fullscreen game or video (not the desktop,
+/// not a maximized window). Alt+Tab is then left to Windows, which can always show over it.
+pub fn foreground_is_fullscreen() -> bool {
+    unsafe {
+        let w = GetForegroundWindow();
+        if w.0.is_null() || IsZoomed(w).as_bool() || matches!(class_name(w).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd") {
+            return false;
+        }
+        let mut r = RECT::default();
+        if GetWindowRect(w, &mut r).is_err() {
+            return false;
+        }
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
+            return false;
+        }
+        let m = mi.rcMonitor;
+        r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
+    }
+}
+
 fn class_name(w: HWND) -> String {
     let mut buf = [0u16; 256];
     let n = unsafe { GetClassNameW(w, &mut buf) };
@@ -402,6 +423,16 @@ pub fn desktop_count() -> u32 {
     winvd::get_desktop_count().unwrap_or(1).max(1)
 }
 
+/// Each desktop's name ("" when it has none), as Windows keeps them (Task View shows them too).
+pub fn desktop_names() -> Vec<String> {
+    winvd::get_desktops().map(|v| v.iter().map(|d| d.get_name().unwrap_or_default()).collect()).unwrap_or_default()
+}
+
+/// Name desktop `i` ("" takes the name away).
+pub fn rename_desktop(i: u32, name: &str) -> bool {
+    winvd::get_desktop(i).set_name(name.trim()).is_ok()
+}
+
 pub fn current_desktop() -> u32 {
     winvd::get_current_desktop().and_then(|d| d.get_index()).unwrap_or(0)
 }
@@ -513,6 +544,7 @@ pub fn style_overlay(h: isize, dark: bool, border_bgr: u32) {
         let ex = GetWindowLongPtrW(w, GWL_EXSTYLE);
         let ex = (ex | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize);
         SetWindowLongPtrW(w, GWL_EXSTYLE, ex);
+        drop_taskbar_button(w);
         let round = DWMWCP_ROUND;
         let _ = DwmSetWindowAttribute(w, DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const _ as *const c_void, 4);
     }
@@ -655,15 +687,15 @@ pub fn place_window(h: isize, zone: (f32, f32, f32, f32), area: &Monitor) {
     }
 }
 
-pub fn native_hide(h: isize) {
-    unsafe {
-        let _ = ShowWindow(hwnd(h), SW_HIDE);
-    }
-}
-
-pub fn native_show(h: isize) {
-    unsafe {
-        let _ = ShowWindow(hwnd(h), SW_SHOW);
+/// Take a window's button off the taskbar now (the tool-window style alone only counts the next
+/// time it's shown; hiding and re-showing it instead takes the keyboard away from it).
+unsafe fn drop_taskbar_button(w: HWND) {
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
+    let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    if let Ok(tb) = CoCreateInstance::<_, ITaskbarList>(&TaskbarList, None, CLSCTX_INPROC_SERVER) {
+        if tb.HrInit().is_ok() {
+            let _ = tb.DeleteTab(w);
+        }
     }
 }
 

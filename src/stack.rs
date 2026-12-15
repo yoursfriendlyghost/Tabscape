@@ -63,6 +63,7 @@ fn app_name(w: &WinInfo) -> String {
 }
 
 pub fn open(app: &Shared, stack: &Stack) {
+    crate::alttab::trace(&format!("stack open: {} windows", stack.members.len()));
     let members: Vec<WinInfo> = {
         let a = app.borrow();
         stack.members.iter().filter_map(|h| a.windows.iter().find(|w| w.hwnd == *h).cloned()).collect()
@@ -125,21 +126,7 @@ pub fn open(app: &Shared, stack: &Stack) {
     }
 
     let _ = view.show();
-    let mut h = app.borrow().stack_hwnd;
-    if h == 0 {
-        h = overview::window_handle(view.window());
-        if h != 0 {
-            let (dark, border) = (app.borrow().theme.dark, app.borrow().theme.border_bgr());
-            win::style_overlay(h, dark, border);
-            win::native_hide(h);
-            win::native_show(h);
-            app.borrow_mut().stack_hwnd = h;
-        }
-    }
-    if h != 0 {
-        win::set_owner(h, app.borrow().hwnd); // stays above the panel
-        win::bring_to_front(h);
-    }
+    adopt_window(app, 0);
     view.invoke_focus_keys();
     app.borrow().ui.set_stack_open(true);
     let v2 = view.clone_strong();
@@ -152,17 +139,64 @@ pub fn open(app: &Shared, stack: &Stack) {
     });
 
     // Close when something else takes focus (the panel, or anything outside)
+    // (only once it has really had focus: if Windows was slow to hand it over, ask again)
     let weak = Rc::downgrade(app);
+    let had = std::cell::Cell::new(false);
     app.borrow().stack_watch.start(TimerMode::Repeated, Duration::from_millis(60), move || {
         let Some(app) = weak.upgrade() else { return };
         let lost = {
             let a = app.borrow();
-            a.stack_open.is_some() && a.stack_opened.elapsed() > Duration::from_millis(300) && win::foreground() != a.stack_hwnd
+            let fg = win::foreground();
+            if fg == a.stack_hwnd {
+                had.set(true);
+            } else if !had.get() && a.stack_opened.elapsed() < Duration::from_millis(1500) {
+                if a.stack_hwnd != 0 {
+                    win::bring_to_front(a.stack_hwnd);
+                }
+                return;
+            }
+            a.stack_open.is_some() && a.stack_opened.elapsed() > Duration::from_millis(300) && fg != a.stack_hwnd
         };
         if lost {
+            crate::alttab::trace(&format!("stack lost focus: fg={:#x} stack={:#x} had={}", win::foreground(), app.borrow().stack_hwnd, had.get()));
             close(&app);
         }
     });
+}
+
+/// Style the stack's window (no taskbar button, above the panel) and give it the keyboard. The
+/// first time it opens, Windows may not have made the window yet: then try again next frame.
+/// (Before, its handle stayed unknown: the panel took the stack for another app taking focus
+/// and closed both, and the unstyled window left a taskbar button behind.)
+fn adopt_window(app: &Shared, tries: u32) {
+    if app.borrow().stack_open.is_none() {
+        return;
+    }
+    let mut h = app.borrow().stack_hwnd;
+    if h == 0 {
+        h = app.borrow().stack_view.as_ref().map_or(0, |v| overview::window_handle(v.window()));
+        if h == 0 {
+            if tries < 30 {
+                let weak = Rc::downgrade(app);
+                Timer::single_shot(Duration::from_millis(16), move || {
+                    if let Some(app) = weak.upgrade() {
+                        adopt_window(&app, tries + 1);
+                    }
+                });
+            } else {
+                win::log_error("stack: its window never appeared");
+            }
+            return;
+        }
+        let (dark, border) = (app.borrow().theme.dark, app.borrow().theme.border_bgr());
+        win::style_overlay(h, dark, border);
+        app.borrow_mut().stack_hwnd = h;
+    }
+    win::set_owner(h, app.borrow().hwnd); // stays above the panel
+    win::bring_to_front(h);
+    if let Some(v) = app.borrow().stack_view.as_ref() {
+        v.invoke_focus_keys();
+    }
 }
 
 pub fn close(app: &Shared) {

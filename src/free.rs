@@ -196,8 +196,6 @@ fn place_and_show(app: &Shared) {
             if hwnd != 0 {
                 win::style_overlay(hwnd, theme.dark, theme.border_bgr());
                 win::set_owner(hwnd, panel_hwnd); // part of the panel: no taskbar button, stays in front of it
-                win::native_hide(hwnd);
-                win::native_show(hwnd);
                 app.borrow_mut().widget_windows[i].hwnd = hwnd;
             }
         }
@@ -229,8 +227,6 @@ fn place_and_show(app: &Shared) {
                 if h != 0 {
                     win::style_overlay(h, theme.dark, theme.border_bgr());
                     win::set_owner(h, panel_hwnd);
-                    win::native_hide(h);
-                    win::native_show(h);
                     app.borrow_mut().widget_windows[i].hwnd = h;
                 }
             }

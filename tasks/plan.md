@@ -1,34 +1,26 @@
-# Plan: Workspaces (SPEC.md, TODO item 1)
+# Plan: Tabscape 1.0 review fixes, then release
 
-## Approach
+Follows the review of the uncommitted 1.0 changes (base 005e93e). Fix the four Required findings, verify on screen, then release.
 
-One new small module, `src/workspaces.rs`, holds the pure logic, so it can be unit-tested. Everything else is thin wiring into code that already exists:
+## Dependency graph
 
-| Piece | Where | Reuses |
-|---|---|---|
-| Data: `Workspace`, `Config.workspaces` | `src/config.rs` | serde `default` (old configs load) |
-| Keywords `ws`, `save` + `Do::OpenWorkspace(name)`, `Do::SaveWorkspace(name)` | `src/commands.rs` | `WORDS`, `detect`, the `build_with` placeholder rows |
-| Pure logic: `matches(list, text)` (exact first, then `apps::rank`), `ids_for(exes, apps)` (dedupe, path fallback, skip WinOverview), `put(list, name, ids)` (add or replace, ignoring case) | `src/workspaces.rs` | `apps::rank` |
-| Filling the rows | `src/overview.rs` right after `a.search.update(...)` (~line 1094) | `a.config`, `a.windows`, `a.apps`: everything is in hand there, so `search::State::update` keeps its signature |
-| Running the action | `src/overview.rs` `match row.act` (~line 1900) | `hide_then`, `win::create_desktop`, `win::switch_desktop`, `apps::launch`, `config.save()` |
-| Settings page | `ui/app.slint` (sidebar entry + `page == 5`, About → 6) and `src/main.rs` (model in, read back in `save_settings`) | the Privacy page's list pattern (`privacy-apps` / `PrivacyApp`) |
+```
+T1 daily-workspace desktop reuse ─┐
+T2 recent files off UI thread ────┤
+T3 window typo threshold ─────────┼─► T5 on-screen verification ─► T6 release v1.0.0
+T4 stack-limit test ──────────────┘
+```
 
-## Order and why
-
-1. **Data + pure logic first.** Everything else depends on it, and it's the only part `cargo test` can cover.
-2. **Keywords + rows + actions.** This is the first slice you can see in the real app: `save work`, then `ws work`. It doesn't need the Settings UI, because `save` creates the data.
-3. **Settings page.** This is the biggest and riskiest part (Slint nested lists, an app picker), and it's built on data that already works by then.
-4. **Docs + checklist + both builds.**
+T1–T4 don't depend on each other. Each one is a single, complete change and can be done in any order. T5 needs all of them. T6 needs T5 and the user's go-ahead.
 
 ## Risks
 
-- **Opening a workspace: the new desktop and the focus.** `switch_desktop` notes that Windows can pull you back if an app on the old desktop has focus. Mitigation: switch while our window still has focus (the existing pattern), and launch the apps inside `hide_then` *after* switching.
-- **Apps launched too fast** may land before the switch finishes. Mitigation: switch first and check `current_desktop()`. If it's still wrong, log it and launch anyway (they open on the current desktop; nothing is lost).
-- **Nested lists in Slint** (workspaces → apps). Mitigation: send a flat model to the UI (one row per workspace, with apps as `[AppChip]` inside a struct). Slint supports arrays in structs, so edits come back as callbacks with indices, not a two-way binding.
-- **The app picker on the Settings page** needs the Start-menu list (`apps::Shared`, filled in the background). If it's still empty, show "Loading apps…" and call `apps::refresh`.
+- **T1:** desktop names come from winvd's undocumented Windows interfaces. If reading or setting a name fails, fall back to creating a desktop, as today, and log it.
+- **T2:** the cache can be stale for one open (it was read when the overview last opened). That's acceptable for "recent".
+- **T5:** this sends keys and needs the user's go-ahead. Check that VALORANT isn't running first.
 
 ## Checkpoints
 
-- After task 2: `cargo test` is green.
-- After task 4: I run it by hand. `save work` → close → `ws work` opens a new desktop with those apps.
-- After task 6: both builds compile and the full manual checklist passes.
+- After T1–T4: `cargo test` passes and `cargo check --features minimal` passes.
+- After T5: every line of the T5 checklist passes on screen.
+- T6 only after the user says to release.

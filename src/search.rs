@@ -260,11 +260,17 @@ impl State {
         }
         self.gen += 1;
         if only == Only::Files && text.is_empty() {
-            // "/" alone: your pinned files
+            // "/" alone: your pinned files, then the ones you opened lately
             self.files.clear();
             self.files_total = 0;
             self.pending = false;
             self.pin_files();
+            for h in files::recent_cached() {
+                if !self.files.iter().any(|f| f.path == h.path) {
+                    self.files.push(h);
+                }
+            }
+            self.files_total = self.files.len();
         } else if text.is_empty() || only == Only::Apps {
             self.files.clear();
             self.files_total = 0;
@@ -306,12 +312,14 @@ impl State {
     }
 
     /// Programs (.exe) the file search found that the apps list doesn't have: show them as apps
-    /// too (pinned ones with the other pinned apps, at the top).
+    /// too (pinned ones with the other pinned apps, at the top). A program shown as an app is
+    /// taken out of FILES, so it isn't listed twice.
     fn add_found_programs(&mut self) {
         if self.only != Only::All {
             return;
         }
         const SKIP: &[&str] = &["unins", "setup", "install", "update", "crashpad", "helper", "elevate"];
+        let mut as_apps: Vec<PathBuf> = Vec::new();
         for f in &self.files {
             if f.dir || !f.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
                 continue;
@@ -330,6 +338,7 @@ impl State {
                     || a.parsing.eq_ignore_ascii_case(&id)
                     || a.path.as_ref().is_some_and(|p| p.as_os_str().eq_ignore_ascii_case(f.path.as_os_str()))
             };
+            as_apps.push(f.path.clone());
             if self.apps.iter().any(same) {
                 continue;
             }
@@ -342,6 +351,9 @@ impl State {
                 self.apps.push(app);
             }
         }
+        let before = self.files.len();
+        self.files.retain(|f| !as_apps.contains(&f.path) || self.pinned_files.contains(&f.path));
+        self.files_total = self.files_total.saturating_sub(before - self.files.len());
     }
 
     /// Pinned files that match go first in FILES (whether the search found them or not).
@@ -740,5 +752,28 @@ fn find_files(job: Job, index: &files::Shared) {
     });
     if let Ok(tx) = worker.lock() {
         let _ = tx.send((job, index.clone()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hit(path: &str) -> files::Hit {
+        let path = PathBuf::from(path);
+        files::Hit { name: path.file_name().unwrap().to_string_lossy().into(), path, dir: false, pinned: false }
+    }
+
+    #[test]
+    fn found_program_is_an_app_not_a_file() {
+        let mut s = State::default();
+        s.files = vec![hit(r"C:\Apps\Cirno\CirnoV2.exe"), hit(r"C:\Apps\Cirno\readme.txt"), hit(r"C:\Apps\Cirno\setup.exe")];
+        s.files_total = 3;
+        s.add_found_programs();
+        assert_eq!(s.apps.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["CirnoV2"]);
+        // the program is only on the app side; the installer stays a file
+        let left: Vec<String> = s.files.iter().map(|f| f.name.clone()).collect();
+        assert_eq!(left, ["readme.txt", "setup.exe"]);
+        assert_eq!(s.files_total, 2);
     }
 }

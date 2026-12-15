@@ -1,6 +1,6 @@
 [package]
 name = "tabscape"
-version = "2.5.0"
+version = "1.0.0"
 edition = "2021"
 description = "A minimal virtual desktop overview for Windows 11"
 license = "MIT"

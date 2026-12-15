@@ -70,7 +70,8 @@ pub enum Do {
     /// Tabscape's own Settings window
     OpenSettings,
     /// Start these apps (ids or exe paths) on a new desktop
-    OpenWorkspace(Vec<String>),
+    /// name, app ids
+    OpenWorkspace(String, Vec<String>),
     /// Store these apps as the workspace with this name
     SaveWorkspace { name: String, apps: Vec<String> },
     Nothing,

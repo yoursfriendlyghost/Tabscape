@@ -36,12 +36,13 @@ copy /y target\release\tabscape.exe dist\Tabscape.exe >nul
 copy /y uninstall.bat dist\uninstall.bat >nul
 
 rem Squeezed copy with UPX, if upx.exe is installed (winget install UPX.UPX) or next to this file
-set UPX=
-where upx >nul 2>&1 && set UPX=upx
-if exist upx.exe set UPX=upx.exe
-if defined UPX (
+rem (not named UPX: upx.exe reads a variable called UPX as its own options)
+set UPXEXE=
+where upx >nul 2>&1 && set UPXEXE=upx
+if exist upx.exe set UPXEXE=upx.exe
+if defined UPXEXE (
     copy /y dist\Tabscape.exe dist\Tabscape-small.exe >nul
-    %UPX% --best --lzma -q dist\Tabscape-small.exe >nul
+    %UPXEXE% --best --lzma -q dist\Tabscape-small.exe >nul
 )
 
 echo.

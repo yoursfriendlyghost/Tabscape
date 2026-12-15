@@ -126,6 +126,16 @@ unsafe fn icon_of(item: &IShellItem) -> Option<Arc<Vec<u8>>> {
     px.map(|bgra| Arc::new(unpremultiply_bgra(&bgra)))
 }
 
+/// Where a .lnk file points, if that's still there.
+pub fn shortcut_target(lnk: &std::path::Path) -> Option<PathBuf> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let w: Vec<u16> = lnk.as_os_str().to_string_lossy().encode_utf16().chain(Some(0)).collect();
+        let item = SHCreateItemFromParsingName::<_, _, IShellItem>(windows::core::PCWSTR(w.as_ptr()), None).ok()?;
+        link_target(&item)
+    }
+}
+
 /// Where a Start menu entry's shortcut points (System.Link.TargetParsingPath), if it's a program.
 unsafe fn link_target(item: &IShellItem) -> Option<PathBuf> {
     use windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
@@ -209,7 +219,8 @@ pub fn search(apps: &Shared, q: &str, max: usize) -> Vec<App> {
 
 /// How well a name (lower case) matches, best first: 0 starts with it, 1 a word starts with it,
 /// 2 has it, 3 the words' first letters ("vsc" → Visual Studio Code), 4 its letters in order
-/// (3+ typed). (The second number is for ordering finer matches; always 0 for now.)
+/// (3+ typed), 5 a word starts with it give or take a typo ("dicsord" → Discord, 4+ typed).
+/// (The second number is for ordering finer matches; always 0 for now.)
 pub fn rank(lower: &str, q: &str) -> Option<(u8, i32)> {
     if lower.starts_with(q) {
         Some((0, 0))
@@ -221,9 +232,54 @@ pub fn rank(lower: &str, q: &str) -> Option<(u8, i32)> {
         Some((3, 0))
     } else if q.chars().count() >= 3 && in_order(q, lower) {
         Some((4, 0))
+    } else if near_word(lower, q) {
+        Some((5, 0))
     } else {
         None
     }
+}
+
+/// A word of `s` starts with `q`, but for one typo (two from 8 letters): a letter wrong,
+/// missing, extra, or two swapped.
+fn near_word(s: &str, q: &str) -> bool {
+    let q: Vec<char> = q.chars().collect();
+    let allowed = match q.len() {
+        0..=3 => return false,
+        4..=7 => 1,
+        _ => 2,
+    };
+    s.split(|c: char| !c.is_alphanumeric()).any(|w| {
+        let w: Vec<char> = w.chars().collect();
+        // the word's start, as long as what was typed (give or take the typos)
+        (q.len().saturating_sub(allowed)..=q.len() + allowed).any(|n| n <= w.len() && n > 0 && typos(&q, &w[..n]) <= allowed)
+    })
+}
+
+/// For filtering open windows by app name: typos count only from 5 letters ("code" mustn't
+/// also show node.exe windows; a wrong match there hides the right one).
+pub fn near_name(name: &str, q: &str) -> bool {
+    q.chars().count() >= 5 && near_word(name, q)
+}
+
+/// Edits between two words (letters changed, added, removed, or two side by side swapped).
+fn typos(a: &[char], b: &[char]) -> usize {
+    let mut d = vec![vec![0usize; b.len() + 1]; a.len() + 1];
+    for (i, row) in d.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for j in 0..=b.len() {
+        d[0][j] = j;
+    }
+    for i in 1..=a.len() {
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            d[i][j] = (d[i - 1][j] + 1).min(d[i][j - 1] + 1).min(d[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                d[i][j] = d[i][j].min(d[i - 2][j - 2] + 1);
+            }
+        }
+    }
+    d[a.len()][b.len()]
 }
 
 /// Every letter of `q` appears in `s`, in the same order.
@@ -234,7 +290,13 @@ fn in_order(q: &str, s: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::rank;
+    use super::{near_name, rank};
+
+    #[test]
+    fn window_typos() {
+        assert!(!near_name("node", "code"));
+        assert!(near_name("discord", "dicsord"));
+    }
 
     #[test]
     fn fuzzy() {
@@ -245,6 +307,14 @@ mod tests {
         assert_eq!(rank("notepad++", "ntpd").map(|r| r.0), Some(4));
         assert_eq!(rank("notepad++", "np"), None); // 2 letters: too loose for in-order
         assert_eq!(rank("notepad++", "dpn"), None);
+        // typos
+        assert_eq!(rank("discord", "dicsord").map(|r| r.0), Some(5)); // swapped
+        assert_eq!(rank("discord", "discrd").map(|r| r.0), Some(4)); // missing (letters still in order)
+        assert_eq!(rank("discord", "disxord").map(|r| r.0), Some(5)); // wrong
+        assert_eq!(rank("google chrome", "chrme").map(|r| r.0), Some(4));
+        assert_eq!(rank("google chrome", "chorme").map(|r| r.0), Some(5));
+        assert_eq!(rank("spotify", "spotfy").map(|r| r.0), Some(4));
+        assert_eq!(rank("discord", "xyzord"), None);
     }
 }
 

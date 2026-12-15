@@ -113,6 +113,8 @@ pub struct App {
     pub current: u32,
     /// How many virtual desktops there are (when last read)
     pub desk_count: u32,
+    /// Each desktop's name ("" for none)
+    pub desk_names: Vec<String>,
     pub query: String,
     pub selected: Option<isize>,
     pub monitor: win::Monitor,
@@ -263,6 +265,7 @@ fn main() {
         }),
         current: 0,
         desk_count: 1,
+        desk_names: Vec::new(),
         query: String::new(),
         selected: None,
         monitor: win::monitor(false),
@@ -308,6 +311,7 @@ fn main() {
     overview::wire(&app);
     widget_ui::wire(&app);
     let hotkey_text = app.borrow().config.hotkey.clone();
+    alttab::set_close_key(&app.borrow().config.close_key);
     if let Err(e) = register_hotkey(&app, &hotkey_text) {
         win::message_box(&format!("{e}\nUsing Alt+Tab instead. You can change it in Settings (tray icon)."));
         let _ = register_hotkey(&app, "Alt+Tab");
@@ -330,13 +334,63 @@ fn main() {
     }));
 
     let welcomed = config::folder().join(".welcomed");
-    if !restarting && !welcomed.exists() {
+    let first_run = !welcomed.exists();
+    if !restarting && first_run {
         let _ = std::fs::write(&welcomed, "");
         show_welcome(&app);
+    }
+    if !restarting {
+        workspaces::open_daily(&app);
+    }
+    // a new version: what's new, once (not on a first run, which has the welcome)
+    let seen = config::folder().join(".version");
+    if !restarting && std::fs::read_to_string(&seen).unwrap_or_default().trim() != VERSION {
+        let _ = std::fs::write(&seen, VERSION);
+        if !first_run {
+            show_whats_new(&app);
+        }
     }
 
     slint::run_event_loop_until_quit().expect("event loop failed");
     std::process::exit(0);
+}
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// What's new in this version: shown once, the first time it runs after an update.
+const NEWS: &[&str] = &[
+    "Now called Tabscape. Your settings came along.",
+    "Alt+Tab opens it, and moves tile by tile from the desktop you're on. Another shortcut gives Alt+Tab back to Windows.",
+    "Right-click a desktop to name it.",
+    "Type / on its own for the files you opened lately. Search forgives typos (dicsord finds Discord).",
+    "Close the highlighted window with your own key (Settings: e.g. Win+Q), and choose when an app's windows stack.",
+    "Workspaces: save a desktop's apps with save <name>, open them with ws <name>, or every morning by themselves.",
+    "7 new themes and 6 accent colours, and rounder corners.",
+];
+
+/// The "What's new" card (NEWS)
+fn show_whats_new(app: &Shared) {
+    let Ok(w) = WhatsNew::new() else { return };
+    {
+        let a = app.borrow();
+        w.set_look(a.theme.to_ui());
+        w.set_accent(a.config.accent());
+    }
+    w.set_version(VERSION.into());
+    w.set_news(ModelRc::new(VecModel::from(NEWS.iter().map(|s| (*s).into()).collect::<Vec<slint::SharedString>>())));
+    let weak = w.as_weak();
+    w.on_done(move || {
+        if let Some(w) = weak.upgrade() {
+            let _ = w.hide();
+        }
+    });
+    let _ = w.show();
+    // it stays alive while it's open (dropped when it's closed and the app quits)
+    WHATS_NEW.with(|k| *k.borrow_mut() = Some(w));
+}
+
+thread_local! {
+    static WHATS_NEW: std::cell::RefCell<Option<WhatsNew>> = const { std::cell::RefCell::new(None) };
 }
 
 /// "Change" the shortcut on a window that has the recorder (Settings, Welcome)
@@ -562,7 +616,7 @@ fn create_tray(app: &Shared) {
 }
 
 fn tooltip(hotkey: &str) -> String {
-    format!("Tabscape v{} ({hotkey})", update::VERSION)
+    format!("Tabscape v{} ({hotkey})", VERSION)
 }
 
 fn quit() {
@@ -667,7 +721,7 @@ pub fn open_settings(app: &Shared) {
                     s.set_look(themes::find(&name).to_ui());
                 }
             });
-            s.set_version(update::VERSION.into());
+            s.set_version(VERSION.into());
             wire_recorder!(app, s);
             // closing Settings while recording: take the old shortcut back
             let weak = s.as_weak();
@@ -690,12 +744,14 @@ pub fn open_settings(app: &Shared) {
         let a = app.borrow();
         let c = &a.config;
         s.set_hotkey(c.hotkey.as_str().into());
+        s.set_close_key(c.close_key.as_str().into());
         s.set_hotkey_keys(ModelRc::new(VecModel::from(shortcut::keys(&c.hotkey))));
         s.set_recording(false);
         s.set_record_error("".into());
         s.set_previews(c.previews());
         s.set_hover_preview(c.hover_preview);
         s.set_per_row(c.desktops_per_row as i32);
+        s.set_stack_after(c.stack_after as i32);
         s.set_top_margin(c.top_margin_percent.round() as i32);
         s.set_mouse_monitor(c.open_on_mouse_monitor);
         s.set_startup(win::startup_enabled());
@@ -718,6 +774,7 @@ pub fn open_settings(app: &Shared) {
                 .iter()
                 .map(|w| WorkspaceItem {
                     name: w.name.as_str().into(),
+                    daily: w.daily,
                     apps: ModelRc::new(VecModel::from(w.apps.iter().map(|id| ws_app(&list.list, id)).collect::<Vec<_>>())),
                 })
                 .collect()
@@ -765,7 +822,7 @@ fn wire_workspaces(app: &Shared, s: &Settings) {
         while v.iter().any(|w| w.name.eq_ignore_ascii_case(&format!("Workspace {n}"))) {
             n += 1;
         }
-        v.push(WorkspaceItem { name: format!("Workspace {n}").into(), apps: ModelRc::new(VecModel::from(Vec::<WsApp>::new())) });
+        v.push(WorkspaceItem { name: format!("Workspace {n}").into(), daily: false, apps: ModelRc::new(VecModel::from(Vec::<WsApp>::new())) });
         s.set_ws_picking(v.len() as i32 - 1);
         put(&s, v);
         s.invoke_ws_filter("".into());
@@ -786,6 +843,15 @@ fn wire_workspaces(app: &Shared, s: &Settings) {
         let m = model(&s);
         if let Some(mut w) = m.row_data(i as usize) {
             w.name = name;
+            m.set_row_data(i as usize, w);
+        }
+    });
+    let s2 = s.as_weak();
+    s.on_ws_daily(move |i, on| {
+        let Some(s) = s2.upgrade() else { return };
+        let m = model(&s);
+        if let Some(mut w) = m.row_data(i as usize) {
+            w.daily = on;
             m.set_row_data(i as usize, w);
         }
     });
@@ -864,6 +930,13 @@ fn save_settings(app: &Shared) {
         s.set_status_error(true);
         return;
     }
+    let close_key = s.get_close_key().trim().to_string();
+    if !alttab::set_close_key(&close_key) {
+        s.set_status(format!("Couldn't read the close key \"{close_key}\": try something like Win+Q or Ctrl+W").into());
+        s.set_status_error(true);
+        return;
+    }
+    app.borrow_mut().config.close_key = close_key;
 
     let result = {
         let mut a = app.borrow_mut();
@@ -871,6 +944,7 @@ fn save_settings(app: &Shared) {
         a.config.mode = if s.get_previews() { "previews" } else { "icons" }.into();
         a.config.hover_preview = s.get_hover_preview();
         a.config.desktops_per_row = s.get_per_row().clamp(1, 10) as u32;
+        a.config.stack_after = s.get_stack_after().clamp(1, 10) as u32;
         a.config.top_margin_percent = s.get_top_margin().clamp(0, 40) as f64;
         a.config.open_on_mouse_monitor = s.get_mouse_monitor();
         a.config.free_layout = s.get_free_layout();
@@ -889,6 +963,7 @@ fn save_settings(app: &Shared) {
                 config::Workspace {
                     name: if name.is_empty() { format!("Workspace {}", i + 1) } else { name.to_string() },
                     apps: w.apps.iter().map(|x| x.id.to_string()).collect(),
+                    daily: w.daily,
                 }
             })
             .collect();

@@ -1,7 +1,7 @@
 // The widgets: notes, music, timer, weather, calendar, battery. Their data lives in the WidgetState global,
 // which Rust fills in (src/widgets.rs, src/overview.rs).
 
-import { Palette, Chip, Glyph, RoundButton } from "common.slint";
+import { Palette, Chip, Glyph, RoundButton, Cross } from "common.slint";
 
 export struct NoteItem { text: string, done: bool }
 export struct CalDay { day: int, this-month: bool, today: bool }
@@ -137,12 +137,9 @@ component NotesCard inherits Card {
                 width: min(label.preferred-width, label.width) + 2px; height: 1.2px;
                 background: Palette.t.faint;
             }
-            if row.has-hover: Text {
+            if row.has-hover: Rectangle {
                 x: parent.width - 20px; width: 16px; height: parent.height;
-                text: "\u{00D7}";
-                color: del.has-hover ? #e5484d : Palette.t.faint;
-                font-size: 15px;
-                horizontal-alignment: center; vertical-alignment: center;
+                Cross { size: 8px; color: del.has-hover ? #e5484d : Palette.t.faint; }
                 del := TouchArea { mouse-cursor: pointer; clicked => { WidgetState.note-delete(i); } }
             }
         }

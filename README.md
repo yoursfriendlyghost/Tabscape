@@ -21,12 +21,21 @@ One small `.exe`, nothing else to install.
 
 Also: live previews, snap layouts, widgets (notes, now playing, timer, weather, calendar, battery, system), a privacy mode, and a **minimal build** that keeps just the overview, Alt+Tab, search, workspaces and themes.
 
-## What's new in 2.5
+## Tabscape 1.0
+
+The first release under the Tabscape name (it grew out of WinOverview 2.4).
 
 - **New name:** WinOverview is now **Tabscape**. Your settings and "Start with Windows" move over by themselves the first time it runs.
 - **Alt+Tab is the default shortcut**, and only one shortcut works at a time: pick another one in Settings → General and Alt+Tab goes back to Windows. Settings can record Alt+Tab as a shortcut.
 - **Alt+Tab moves tile by tile**, starting with the desktop you're on. The first press just opens the overview.
 - **Workspaces**, **ghost-text suggestions** and **fuzzy app search**.
+- **Name your desktops:** right-click a desktop's card ("Work", "Games"). Task View shows the names too.
+- **Recent files:** type **/** on its own to see the files you opened lately (after your pinned ones).
+- **Typo-proof search:** "dicsord" still finds Discord.
+- **Your own close key:** set one in Settings → General (e.g. Win+Q; Ctrl+W by default) to close the highlighted window, even while searching.
+- **Stack limit:** Settings → Layout → "Stack an app's windows" decides how many windows of one app a desktop shows before they stack.
+- **Workspaces open every morning** if you want: switch on "Open every morning" in Settings → Workspaces.
+- **What's new:** a short card the first time a new version runs.
 - **7 new themes** and 6 new accent colours, now in the minimal build too, plus rounder corners everywhere.
 - **Install Everything** for instant whole-PC file search, from Settings or the first-run window.
 
@@ -45,7 +54,7 @@ Press **Alt+Tab**. (To use another shortcut, such as Alt+`, change it in Setting
 
 ![Snap picker](docs/snap.png)
 
-**Search apps and files (v2.4)** — just start typing. Matching windows light up as before — now also by their **tabs**: a browser (Chrome, Edge, Brave, Firefox…) or File Explorer window lights up when one of its tabs matches, shows that tab's title, and opening it switches to that tab. The widgets fade out to make room for:
+**Search apps and files** — just start typing. Matching windows light up as before — now also by their **tabs**: a browser (Chrome, Edge, Brave, Firefox…) or File Explorer window lights up when one of its tabs matches, shows that tab's title, and opening it switches to that tab. The widgets fade out to make room for:
 - **Apps** — everything in the Start menu (Store apps too). Opens a *new* copy, even if one is already running. The ones you start most come first
 - **Files** — if [Everything](https://www.voidtools.com) is running (not installed? Settings → General → Install, or the button on the first-run window), straight from it (instant, whole PC, Everything's search syntax like `ext:pdf` works). Otherwise files and folders anywhere on your PC (your user folder, OneDrive and every drive; not Windows, Program Files or AppData), from Tabscape's own index (kept in `%AppData%\Tabscape`, updated in the background as files change; nothing to install)
 

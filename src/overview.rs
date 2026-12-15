@@ -37,7 +37,10 @@ pub fn show(app: &Shared) {
         a.search.clear();
         a.selected = None;
         a.visible = true;
+        crate::alttab::overview_visible(true);
+        a.ui.set_renaming(-1);
         crate::apps::refresh(&a.apps);
+        crate::files::refresh_recent();
         a.shown_at = Instant::now();
         a.monitor = win::monitor(a.config.open_on_mouse_monitor);
     }
@@ -58,8 +61,6 @@ pub fn show(app: &Shared) {
         if h != 0 {
             let (dark, border) = (app.borrow().theme.dark, app.borrow().theme.border_bgr());
             win::style_overlay(h, dark, border);
-            win::native_hide(h); // re-show so Windows drops the taskbar button
-            win::native_show(h);
             app.borrow_mut().hwnd = h;
         }
     }
@@ -100,8 +101,11 @@ pub fn show(app: &Shared) {
             if shell_blip && a.hwnd != 0 {
                 win::bring_to_front(a.hwnd);
             }
+            // a stack opening: its window may not be known yet (stack::adopt_window)
+            let stack_unknown = a.stack_open.is_some() && a.stack_hwnd == 0;
             a.visible
                 && a.hwnd != 0
+                && !stack_unknown
                 && a.shown_at.elapsed() > Duration::from_millis(350)
                 && !a.ui.get_dragging()
                 && !a.editing
@@ -111,12 +115,16 @@ pub fn show(app: &Shared) {
                 && !free::hwnds(&a).contains(&fg_now)
         };
         if lost {
+            let a = app.borrow();
+            crate::alttab::trace(&format!("panel lost focus: fg={:#x} panel={:#x} stack={:#x}", win::foreground(), a.hwnd, a.stack_hwnd));
+            drop(a);
             hide(&app);
         }
     });
 }
 
 pub fn hide(app: &Shared) {
+    crate::alttab::trace("hide");
     crate::stack::close(app);
     if app.borrow().editing {
         finish_edit(app);
@@ -126,6 +134,7 @@ pub fn hide(app: &Shared) {
     let ui = {
         let mut a = app.borrow_mut();
         a.visible = false;
+        crate::alttab::overview_visible(false);
         a.focus_watch.stop();
         a.thumb_timer.stop();
         a.hover_timer.stop();
@@ -292,6 +301,7 @@ pub fn refresh(app: &Shared) {
         a.windows = windows;
         a.current = current;
         a.desk_count = count;
+        a.desk_names = win::desktop_names();
     }
     rebuild(app);
 }
@@ -347,6 +357,7 @@ fn rebuild(app: &Shared) {
                 None => list.push(Stack { top: w.clone(), members: vec![w.hwnd], key }),
             }
         }
+        let mut list = split_small(list, a.config.stack_after, &a.windows);
         if sort {
             // matches first, otherwise in the same order
             list.sort_by_key(|s| !matches(&a.config, &s.top, &query));
@@ -405,6 +416,48 @@ pub struct Stack {
     pub members: Vec<isize>,
     /// The app (its .exe path, lower case)
     pub key: String,
+}
+
+/// An app with only a few windows on a desktop (`limit` or fewer): each its own tile. More
+/// than that stay one stack (Settings: "Stack an app's windows"; 1 = always stack).
+fn split_small(list: Vec<Stack>, limit: u32, windows: &[WinInfo]) -> Vec<Stack> {
+    let limit = limit.max(1) as usize;
+    list.into_iter()
+        .flat_map(|s| {
+            if s.members.len() > 1 && s.members.len() <= limit {
+                s.members
+                    .iter()
+                    .filter_map(|h| windows.iter().find(|w| w.hwnd == *h))
+                    .map(|w| Stack { top: w.clone(), members: vec![w.hwnd], key: format!("#{}", w.hwnd) })
+                    .collect()
+            } else {
+                vec![s]
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod stack_tests {
+    use super::{split_small, Stack};
+    use crate::win::WinInfo;
+
+    fn app(n: usize) -> (Vec<WinInfo>, Stack) {
+        let ws: Vec<WinInfo> = (1..=n as isize).map(|h| WinInfo { hwnd: h, title: String::new(), exe: Some("a.exe".into()), desktop: 0 }).collect();
+        let s = Stack { top: ws[0].clone(), members: ws.iter().map(|w| w.hwnd).collect(), key: "a.exe".into() };
+        (ws, s)
+    }
+
+    #[test]
+    fn stack_limit() {
+        let (ws, s) = app(3);
+        assert_eq!(split_small(vec![s.clone()], 1, &ws).len(), 1); // 1: always stack
+        assert_eq!(split_small(vec![s.clone()], 2, &ws).len(), 1); // 3 > 2: stacked
+        assert_eq!(split_small(vec![s.clone()], 3, &ws).len(), 3); // 3 <= 3: own tiles
+        assert_eq!(split_small(vec![s], 10, &ws).len(), 3);
+        let (ws, s) = app(4);
+        assert_eq!(split_small(vec![s], 3, &ws).len(), 1);
+    }
 }
 
 /// Every tile's window in screen order, starting with the current desktop's: desktop by
@@ -474,6 +527,7 @@ pub fn update_model(app: &Shared) {
             }
             desks.push(DeskItem {
                 index: i as i32,
+                name: a.desk_names.get(i).cloned().unwrap_or_default().into(),
                 x: d.rect.x,
                 y: d.rect.y,
                 w: d.rect.w,
@@ -543,7 +597,8 @@ pub fn update_model(app: &Shared) {
 /// Does a window match the search? Private apps only by their app name, never their title.
 fn matches(c: &Config, w: &WinInfo, query: &str) -> bool {
     let name = win::exe_name(&w.exe).to_lowercase();
-    if name.contains(query) {
+    // the app's name, give or take a typo ("dicsord")
+    if name.contains(query) || crate::apps::near_name(&name, query) {
         return true;
     }
     if c.is_private(&name) {
@@ -590,6 +645,14 @@ fn ordered(a: &crate::App, query: &str) -> Vec<isize> {
         .filter(|w| query.is_empty() || matches(&a.config, w, query))
         .map(|w| w.hwnd)
         .collect()
+}
+
+/// Close the highlighted window (Delete, or the close key from Settings).
+pub fn close_selected(app: &Shared) {
+    if let Some(s) = app.borrow().selected {
+        win::close_window(s);
+    }
+    refresh_soon(app, 300); // the app may ask "save changes?" first
 }
 
 pub fn find(app: &Shared, id: i32) -> Option<WinInfo> {
@@ -726,6 +789,7 @@ fn stop_hover(app: &Shared) {
 // ===================== actions =====================
 
 pub fn open_window(app: &Shared, w: WinInfo) {
+    crate::alttab::trace(&format!("open_window {:#x} '{}'", w.hwnd, w.title));
     // found by one of its tabs: switch to that tab too
     let tab = {
         let a = app.borrow();
@@ -1061,10 +1125,7 @@ fn on_key(app: &Shared, text: &str, ctrl: bool, shift: bool, alt: bool) -> bool 
     } else if t == k(Key::RightArrow) {
         move_selection(app, Dir::Right);
     } else if t == k(Key::Delete) {
-        if let Some(s) = app.borrow().selected {
-            win::close_window(s);
-        }
-        refresh_soon(app, 300);
+        close_selected(app);
     } else if text == " " {
         // nothing (a space doesn't start a search)
     } else if let Some(d) = text.chars().next().filter(|c| ('1'..='9').contains(c) && text.len() == 1) {
@@ -1097,7 +1158,7 @@ fn workspace_rows(a: &mut crate::App) {
                 vec![row(none.into(), "type save <name> to keep this desktop's apps, or make one in Settings".into(), Do::Nothing)]
             } else {
                 let n = |w: &crate::config::Workspace| if w.apps.len() == 1 { "1 app".to_string() } else { format!("{} apps", w.apps.len()) };
-                found.into_iter().map(|w| row(w.name.clone(), n(w), Do::OpenWorkspace(w.apps.clone()))).collect()
+                found.into_iter().map(|w| row(w.name.clone(), n(w), Do::OpenWorkspace(w.name.clone(), w.apps.clone()))).collect()
             }
         }
         Kind::Save if !rest.is_empty() => {
@@ -1232,6 +1293,12 @@ pub fn wire(app: &Shared) {
         }
     }));
     ui.on_desk_close(with!(|app, i| close_desktop(app, i as u32)));
+    ui.on_desk_renamed(with!(|app, i, name| {
+        if !win::rename_desktop(i as u32, &name) {
+            crate::config::log("renaming a desktop: Windows said no");
+        }
+        refresh(app);
+    }));
     ui.on_app_clicked(with!(|app, id| {
         // A stack opens in its own window over the panel; a single window opens
         let stack = app.borrow().stacks.iter().flatten().find(|s| s.top.hwnd as i32 == id && s.members.len() > 1).cloned();
@@ -1825,7 +1892,9 @@ fn search_key(app: &Shared, text: &str, ctrl: bool, shift: bool, alt: bool) -> O
         let full = {
             let a = app.borrow();
             let g = ghost(&a.query, &a.search);
-            (!g.is_empty()).then(|| a.query.clone() + &g)
+            // → in the middle of the text moves the cursor as usual
+            let at_end = a.ui.get_search_cursor() as usize >= a.query.len();
+            (!g.is_empty() && (at_end || t == k(Key::Tab))).then(|| a.query.clone() + &g)
         };
         if let Some(full) = full {
             search_edited(app, &full);
@@ -2021,37 +2090,7 @@ fn run_command(app: &Shared, row: crate::commands::Row, admin: bool) {
             let app2 = app.clone();
             hide_then(app, move || crate::open_settings(&app2));
         }
-        Do::OpenWorkspace(ids) => {
-            let found = crate::apps::by_ids(&app.borrow().apps, &ids);
-            let to_start: Vec<crate::apps::App> = ids
-                .iter()
-                .filter_map(|id| {
-                    if let Some(a) = found.iter().find(|a| &a.parsing == id) {
-                        return Some(a.clone());
-                    }
-                    // an exe path (an app not in the Start menu): run the file
-                    let p = std::path::PathBuf::from(id);
-                    if p.is_absolute() && p.exists() {
-                        let name = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                        return Some(crate::apps::App { lower: name.to_lowercase(), name, parsing: id.clone(), path: Some(p), icon: None, pinned: false });
-                    }
-                    crate::config::log(&format!("Workspace: couldn't find {id}, skipped"));
-                    None
-                })
-                .collect();
-            // switch while our window still has focus (see win::switch_desktop), then start them there
-            match win::create_desktop() {
-                Some(d) => {
-                    win::switch_desktop(d);
-                }
-                None => crate::config::log("Workspace: couldn't make a new desktop, opening here"),
-            }
-            hide_then(app, move || {
-                for a in &to_start {
-                    crate::apps::launch(a, false);
-                }
-            });
-        }
+        Do::OpenWorkspace(name, ids) => open_workspace(app, &name, &ids),
         Do::SaveWorkspace { name, apps } => {
             {
                 let mut a = app.borrow_mut();
@@ -2135,4 +2174,58 @@ fn copy_current_file(app: &Shared) -> bool {
         }
     });
     true
+}
+
+/// Open a workspace on its own desktop, named after it: the one it opened on before if it's
+/// still there (only the apps that aren't open there yet are started; opening it every
+/// morning mustn't pile up desktops), otherwise a new one.
+pub fn open_workspace(app: &Shared, name: &str, ids: &[String]) {
+    let existing = crate::workspaces::desktop_named(&win::desktop_names(), name);
+    // apps already open there (read now: at startup the panel hasn't listed windows yet)
+    let running: Vec<String> = match existing {
+        Some(d) => {
+            let exes: Vec<String> = win::list_windows(&[], d).into_iter().filter(|w| w.desktop == d).filter_map(|w| w.exe).collect();
+            let a = app.borrow();
+            let list = a.apps.lock().unwrap_or_else(|e| e.into_inner());
+            crate::workspaces::ids_for(&exes, &list.list)
+        }
+        None => Vec::new(),
+    };
+    let found = crate::apps::by_ids(&app.borrow().apps, ids);
+    let to_start: Vec<crate::apps::App> = ids
+        .iter()
+        .filter(|id| !running.contains(id))
+        .filter_map(|id| {
+            if let Some(a) = found.iter().find(|a| &a.parsing == id) {
+                return Some(a.clone());
+            }
+            // an exe path (an app not in the Start menu): run the file
+            let p = std::path::PathBuf::from(id);
+            if p.is_absolute() && p.exists() {
+                let name = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                return Some(crate::apps::App { lower: name.to_lowercase(), name, parsing: id.clone(), path: Some(p), icon: None, pinned: false });
+            }
+            crate::config::log(&format!("Workspace: couldn't find {id}, skipped"));
+            None
+        })
+        .collect();
+    // switch while our window still has focus (see win::switch_desktop), then start them there
+    let desk = existing.or_else(|| {
+        let d = win::create_desktop()?;
+        if !win::rename_desktop(d, name) {
+            crate::config::log("Workspace: couldn't name its desktop");
+        }
+        Some(d)
+    });
+    match desk {
+        Some(d) => {
+            win::switch_desktop(d);
+        }
+        None => crate::config::log("Workspace: couldn't make a new desktop, opening here"),
+    }
+    hide_then(app, move || {
+        for a in &to_start {
+            crate::apps::launch(a, false);
+        }
+    });
 }

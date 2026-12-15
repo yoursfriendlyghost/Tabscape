@@ -3,7 +3,7 @@
 
 import { LineEdit, SpinBox, CheckBox, Button, Slider, ScrollView, Palette as StdPalette } from "std-widgets.slint";
 
-import { Theme, Palette, CloseDot, Chip, Glyph, RoundButton, BlossomBranch } from "common.slint";
+import { Theme, Palette, CloseDot, Cross, Chip, Glyph, RoundButton, BlossomBranch } from "common.slint";
 //#cut
 import { WidgetState, WidgetCard, NoteItem, CalDay, BatteryItem } from "widgets.slint";
 //#else
@@ -24,6 +24,7 @@ export struct AppItem {
 
 export struct DeskItem {
     index: int,
+    name: string,      // "" when the desktop has no name
     x: length, y: length, w: length, h: length,
     current: bool,
     apps: [AppItem],
@@ -40,7 +41,7 @@ export struct WidgetFlags { notes: bool, music: bool, timer: bool, weather: bool
 export struct PrivacyApp { name: string, icon: image, on: bool }
 // Settings > Workspaces: an app in a workspace (id = Start-menu id or exe path), and a workspace
 export struct WsApp { id: string, name: string, icon: image }
-export struct WorkspaceItem { name: string, apps: [WsApp] }
+export struct WorkspaceItem { name: string, daily: bool, apps: [WsApp] }
 // A search result (an app or a file): the name split around what you typed
 export struct ResultItem { pre: string, hit: string, post: string, detail: string, icon: image, glyph: string, selected: bool, pos: int }
 // A line of the actions menu, or of a folder's contents
@@ -251,6 +252,8 @@ export component Overview inherits Window {
     in-out property <length> drag-y;
 
     callback desk-clicked(int);
+    in-out property <int> renaming: -1;      // desktop whose name is being edited (-1: none)
+    callback desk-renamed(int, string);      // index, new name ("" takes it away)
     callback desk-close(int);
     callback app-clicked(int);
     callback app-close(int);
@@ -285,6 +288,7 @@ export component Overview inherits Window {
     public function focus-keys() { search.focus(); }
     in property <string> ghost;              // the rest of the top app's name, greyed after the text
     public function cursor-to(offset: int) { search.set-selection-offsets(offset, offset); }
+    out property <int> search-cursor: search.cursor-position-byte-offset;   // the ghost is only accepted at the end
 
     // Search capsule width (measured from the text)
     measure := Text { text: root.query; font-size: 14px; font-weight: 600; visible: false; }
@@ -339,6 +343,10 @@ export component Overview inherits Window {
                     if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
                         self.did-drag = false;
                     }
+                    // right-click a desktop: name it
+                    if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up && !root.single && !root.edit-mode) {
+                        root.renaming = d.index;
+                    }
                     if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up
                         && root.desk-drag == d.index) {
                         root.desk-drag = -1;
@@ -358,17 +366,39 @@ export component Overview inherits Window {
                 }
                 clicked => { if (!self.did-drag) { root.desk-clicked(d.index); } }
 
-                // number pill
-                if !root.single: Rectangle {
+                // number pill (and the desktop's name, if it has one)
+                if !root.single && root.renaming != d.index: Rectangle {
                     x: 10px; y: 9px; height: 18px;
-                    width: max(18px, num.preferred-width + 12px);
+                    width: min(max(18px, num.preferred-width + 12px), parent.width - 50px);
                     border-radius: 12px;
                     background: d.current ? Palette.accent : Palette.t.pill;
                     num := Text {
-                        text: d.index + 1;
+                        x: 6px; width: parent.width - 12px;
+                        text: d.name == "" ? d.index + 1 : (d.index + 1) + "  " + d.name;
                         color: d.current ? #111216 : Palette.t.text;
-                        font-size: 11px; font-weight: 700;
+                        font-size: 11px; font-weight: 700; overflow: elide;
                         horizontal-alignment: center; vertical-alignment: center;
+                    }
+                }
+                // naming it: Enter keeps the name, Esc or clicking away doesn't
+                if root.renaming == d.index: FocusScope {
+                    x: 8px; y: 6px; width: min(180px, parent.width - 50px); height: 24px;
+                    capture-key-pressed(e) => {
+                        if (e.text == Key.Escape) { root.renaming = -1; root.focus-keys(); return accept; }
+                        return reject;
+                    }
+                    Rectangle {
+                        border-radius: 12px; background: Palette.t.cell; border-width: 1.5px; border-color: Palette.accent;
+                        name-input := TextInput {
+                            x: 10px; width: parent.width - 20px;
+                            text: d.name; single-line: true;
+                            font-size: 12px; font-weight: 600; color: Palette.t.text;
+                            vertical-alignment: center;
+                            selection-background-color: Palette.accent.with-alpha(0.4);
+                            init => { self.focus(); self.select-all(); }
+                            accepted => { root.desk-renamed(d.index, self.text); root.renaming = -1; root.focus-keys(); }
+                            changed has-focus => { if (!self.has-focus && root.renaming == d.index) { root.renaming = -1; } }
+                        }
                     }
                 }
 
@@ -1485,6 +1515,7 @@ export component Settings inherits Window {
     callback open-release();
 
     in-out property <string> hotkey: "Alt+Tab";
+    in-out property <string> close-key: "Ctrl+W";
     in property <[string]> hotkey-keys: ["Alt", "Tab"];
     in-out property <bool> recording: false;
     in property <string> record-live;
@@ -1495,6 +1526,7 @@ export component Settings inherits Window {
     in-out property <bool> previews: false;
     in-out property <bool> hover-preview: true;
     in-out property <int> per-row: 5;
+    in-out property <int> stack-after: 1;
     in-out property <int> top-margin: 10;
     in-out property <bool> mouse-monitor: true;
     in-out property <bool> startup: false;
@@ -1521,6 +1553,7 @@ export component Settings inherits Window {
     callback ws-delete(int);
     callback ws-rename(int, string);
     callback ws-remove-app(int, int);
+    callback ws-daily(int, bool);                  // open every morning, on/off
     callback ws-add-app(int, int);                 // workspace, ws-choices row
     callback ws-filter(string);
     in-out property <string> city;
@@ -1616,6 +1649,11 @@ export component Settings inherits Window {
                         }
                     }
                     Row {
+                        label: "Close the highlighted window";
+                        note: "While Tabscape is open, e.g. Win+Q or Ctrl+W (Delete works too). Empty: none";
+                        LineEdit { width: 150px; text <=> root.close-key; placeholder-text: "Win+Q"; }
+                    }
+                    Row {
                         label: "Everything (file search)";
                         note: root.everything-installed ? "Installed: search uses it while it's running"
                             : "Free app by voidtools: instant search of every file on your PC. Installs with winget";
@@ -1704,6 +1742,13 @@ export component Settings inherits Window {
                         //#else
                         //~ SpinBox { width: 120px; minimum: 1; maximum: 5; value <=> root.per-row; }
                         //#end
+                    }
+                    Row {
+                        label: "Stack an app's windows";
+                        note: root.stack-after <= 1 ? "Always, when it has 2 or more on a desktop"
+                            : "When it has more than " + root.stack-after + " on a desktop";
+                        Slider { width: 170px; minimum: 1; maximum: 10; value: root.stack-after;
+                                 changed(v) => { root.stack-after = round(v); } }
                     }
                     Row {
                         label: "Position on screen";
@@ -1852,6 +1897,14 @@ export component Settings inherits Window {
                             }
                             Pill { text: "Delete"; clicked => { root.ws-picking = -1; root.ws-delete(wi); } }
                         }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Text {
+                                text: "Open every morning (the first time Tabscape starts each day)";
+                                color: Palette.t.faint; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1;
+                            }
+                            Toggle { checked: w.daily; toggled => { root.ws-daily(wi, self.checked); } }
+                        }
                         if w.apps.length == 0: Text {
                             text: "No apps yet: Add app picks from the Start menu";
                             color: Palette.t.faint; font-size: 12px;
@@ -1871,8 +1924,7 @@ export component Settings inherits Window {
                                     width: 28px; height: 28px; y: 3px;
                                     border-radius: 10px;
                                     background: x-ta.has-hover ? Palette.t.cell-hover : transparent;
-                                    Text { text: "\u{E711}"; font-family: WidgetState.icon-font; font-size: 11px;
-                                           color: Palette.t.faint; horizontal-alignment: center; vertical-alignment: center; }
+                                    Cross { size: 9px; color: x-ta.has-hover ? #e5484d : Palette.t.faint; }
                                     x-ta := TouchArea { mouse-cursor: pointer; clicked => { root.ws-remove-app(wi, ai); } }
                                 }
                             }
@@ -2034,6 +2086,54 @@ export component Welcome inherits Window {
         HorizontalLayout {
             alignment: center;
             Pill { text: "Get started"; primary: true; width: 160px; height: 38px; clicked => { root.done(); } }
+        }
+    }
+}
+
+// The first time a new version runs: what changed (src/update.rs NEWS)
+export component WhatsNew inherits Window {
+    default-font-family: "Segoe UI Variable Text";
+    title: "What's new in Tabscape";
+    icon: @image-url("../assets/icon64.png");
+    width: 480px; height: 150px + root.news.length * 46px;
+    background: Palette.t.panel;
+    in property <Theme> look;
+    changed look => {
+        Palette.t = self.look;
+        StdPalette.color-scheme = self.look.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+    in property <color> accent: #4ba3ff;
+    changed accent => { Palette.accent = self.accent; }
+    in property <string> version;
+    in property <[string]> news;
+    callback done();
+
+    VerticalLayout {
+        padding: 28px;
+        spacing: 0px;
+        alignment: start;
+        Text {
+            text: "What's new in Tabscape " + root.version;
+            font-size: 20px; font-weight: 700; color: Palette.t.text;
+        }
+        Rectangle { height: 18px; }
+        for line in root.news: HorizontalLayout {
+            height: 46px;
+            spacing: 12px;
+            Rectangle {
+                width: 8px; height: 8px; y: 7px; border-radius: 4px;
+                background: Palette.accent;
+            }
+            Text {
+                text: line; wrap: word-wrap;
+                font-size: 13px; color: Palette.t.text;
+                vertical-alignment: top;
+            }
+        }
+        Rectangle { vertical-stretch: 1; min-height: 12px; }
+        HorizontalLayout {
+            alignment: end;
+            Pill { text: "Got it"; primary: true; width: 120px; height: 36px; clicked => { root.done(); } }
         }
     }
 }

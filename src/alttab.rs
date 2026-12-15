@@ -3,9 +3,10 @@
 //! switch the same way: see `shortcut`. While a new shortcut is being recorded, the hook hands
 //! Alt+Tab to the recorder (Windows would keep it from the window).
 //!
-//! A low-level keyboard hook on its own thread: Alt+Tab opens the overview with your previous
-//! window highlighted, each more Tab moves on (Shift+Tab goes back), letting go of Alt opens the
-//! highlighted window, Esc cancels. The hook only hands work to the UI thread (Windows drops a
+//! A low-level keyboard hook on its own thread: Alt+Tab opens the overview (nothing highlighted,
+//! so you can search), each more Tab moves tile by tile from the current desktop (Shift+Tab goes
+//! back), letting go of Alt opens the highlighted window, Esc cancels. Over a fullscreen game or
+//! video Alt+Tab stays Windows' own. The hook only hands work to the UI thread (Windows drops a
 //! hook that's slow to answer, and sending keys from inside it can make it slow). Admin windows don't send their keys to it: Windows' own Alt+Tab
 //! shows over those.
 
@@ -27,6 +28,15 @@ static ALT_DOWN: AtomicBool = AtomicBool::new(false);
 /// Increments on each Alt+Tab session so stale queued UI tasks after Esc are ignored
 static SESSION: AtomicU64 = AtomicU64::new(0);
 static HOOK_RAW: AtomicIsize = AtomicIsize::new(0);
+/// The overview is open (the close key works only then)
+static VISIBLE: AtomicBool = AtomicBool::new(false);
+/// The close key (Settings): virtual key in the low 16 bits, then Ctrl 1<<16, Alt 1<<17,
+/// Shift 1<<18, Win 1<<19. 0: none.
+static CLOSE_KEY: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+const CTRL: u32 = 1 << 16;
+const ALT: u32 = 1 << 17;
+const SHIFT: u32 = 1 << 18;
+const WIN: u32 = 1 << 19;
 static STARTED: Once = Once::new();
 /// Testing only (env TABSCAPE_ALTTAB_TEST=1): treat simulated keys as real and log each
 /// Tab/Alt decision, so the switcher can be driven by a script.
@@ -45,6 +55,54 @@ pub fn set(on: bool) {
     if on {
         ensure_hook();
     }
+}
+
+/// The overview opened or closed.
+pub fn overview_visible(on: bool) {
+    VISIBLE.store(on, Ordering::Relaxed);
+}
+
+/// The key that closes the highlighted window while the overview is open ("Win+Q", "Ctrl+W";
+/// "" for none). False if it can't be read.
+pub fn set_close_key(text: &str) -> bool {
+    let key = parse_key(text);
+    CLOSE_KEY.store(key.unwrap_or(0), Ordering::Relaxed);
+    if key.is_some() {
+        ensure_hook();
+    }
+    key.is_some() || text.trim().is_empty()
+}
+
+/// "Win+Q" -> the key and its modifiers (see CLOSE_KEY). Needs one key besides modifiers.
+fn parse_key(text: &str) -> Option<u32> {
+    let (mut mods, mut vk) = (0u32, None);
+    for part in text.split('+').map(|p| p.trim().to_ascii_lowercase()).filter(|p| !p.is_empty()) {
+        match part.as_str() {
+            "ctrl" | "control" => mods |= CTRL,
+            "alt" => mods |= ALT,
+            "shift" => mods |= SHIFT,
+            "win" | "windows" | "super" | "meta" => mods |= WIN,
+            _ if vk.is_some() => return None,
+            p => {
+                let c: Vec<char> = p.chars().collect();
+                vk = Some(match p {
+                    _ if c.len() == 1 && c[0].is_ascii_alphanumeric() => c[0].to_ascii_uppercase() as u32,
+                    "delete" | "del" => 0x2E,
+                    "backspace" => 0x08,
+                    "insert" | "ins" => 0x2D,
+                    "end" => 0x23,
+                    "home" => 0x24,
+                    "space" => 0x20,
+                    _ if c[0] == 'f' => match p[1..].parse::<u32>() {
+                        Ok(n @ 1..=24) => 0x70 + n - 1,
+                        _ => return None,
+                    },
+                    _ => return None,
+                });
+            }
+        }
+    }
+    vk.map(|v| v | mods)
 }
 
 /// Recording a new shortcut: Alt+Tab goes to the recorder (`crate::record_alt_tab`).
@@ -73,6 +131,13 @@ fn stop_raw_keyboard() {
         if let Err(e) = RegisterRawInputDevices(&[keyboard], std::mem::size_of::<RAWINPUTDEVICE>() as u32) {
             crate::win::log_error(&format!("alt+tab: couldn't stop raw keyboard input: {e}"));
         }
+    }
+}
+
+/// Testing (env TABSCAPE_ALTTAB_TEST=1): write why windows close to error.log.
+pub fn trace(msg: &str) {
+    if TEST.load(Ordering::Relaxed) {
+        crate::win::log_error(&format!("trace: {msg}"));
     }
 }
 
@@ -218,6 +283,19 @@ fn start() {
 #[cfg(not(windows))]
 fn start() {}
 
+/// A key Windows doesn't use, pressed while Win is held: Windows then takes the Win key as part
+/// of a combination and doesn't open Start when it's let go.
+fn mask_win_release() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    let key = |flags| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), dwFlags: flags, ..Default::default() } },
+    };
+    unsafe {
+        SendInput(&[key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)], std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
 #[cfg(windows)]
 fn ctrl_held() -> bool {
     unsafe {
@@ -249,7 +327,8 @@ unsafe extern "system" fn proc(
         CallNextHookEx(hhk, code, wparam, lparam)
     };
 
-    if code != HC_ACTION as i32 || !(ENABLED.load(Ordering::Relaxed) || RECORDING.load(Ordering::Relaxed)) || lparam.0 == 0 {
+    let close = CLOSE_KEY.load(Ordering::Relaxed);
+    if code != HC_ACTION as i32 || !(ENABLED.load(Ordering::Relaxed) || RECORDING.load(Ordering::Relaxed) || close != 0) || lparam.0 == 0 {
         return next();
     }
     let k = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
@@ -283,7 +362,31 @@ unsafe extern "system" fn proc(
         }
         return windows::Win32::Foundation::LRESULT(1);
     }
+    // the close key, while the overview is open: close the highlighted window
+    if close != 0 && VISIBLE.load(Ordering::Relaxed) && !injected && vk as u32 == close & 0xFFFF {
+        let held = |v: VIRTUAL_KEY| GetAsyncKeyState(v.0 as i32) < 0;
+        let mut mods = 0;
+        if held(VK_CONTROL) { mods |= CTRL; }
+        if held(VK_MENU) { mods |= ALT; }
+        if held(VK_SHIFT) { mods |= SHIFT; }
+        if held(VK_LWIN) || held(VK_RWIN) { mods |= WIN; }
+        if mods == close & !0xFFFF {
+            if down {
+                crate::post(move |app| {
+                    if mods & WIN != 0 {
+                        mask_win_release(); // or letting go of Win would open Start
+                    }
+                    crate::overview::close_selected(app);
+                });
+            }
+            return windows::Win32::Foundation::LRESULT(1);
+        }
+    }
     if !ENABLED.load(Ordering::Relaxed) {
+        return next();
+    }
+    // a fullscreen game or video in front: Windows' own Alt+Tab, which always shows over it
+    if !injected && vk == VK_TAB.0 && alt && !active && crate::win::foreground_is_fullscreen() {
         return next();
     }
     if !injected && vk == VK_TAB.0 && (alt || (active && !ctrl_held())) {
@@ -330,6 +433,18 @@ mod tests {
         assert!(super::is_alt_tab("tab + ALT"));
         assert!(!super::is_alt_tab("Alt+`"));
         assert!(!super::is_alt_tab("Ctrl+Alt+Tab"));
+    }
+
+    #[test]
+    fn close_keys() {
+        use super::{parse_key, CTRL, SHIFT, WIN};
+        assert_eq!(parse_key("Win+Q"), Some('Q' as u32 | WIN));
+        assert_eq!(parse_key("ctrl + shift + w"), Some('W' as u32 | CTRL | SHIFT));
+        assert_eq!(parse_key("Delete"), Some(0x2E));
+        assert_eq!(parse_key("F4"), Some(0x73));
+        assert_eq!(parse_key("Ctrl+Alt"), None); // no key
+        assert_eq!(parse_key("Q+W"), None);
+        assert_eq!(parse_key("Win+Banana"), None);
     }
 
     #[test]

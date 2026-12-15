@@ -17,6 +17,18 @@ export global Palette {
     in-out property <color> accent: #4ba3ff;
 }
 
+// An x drawn as two lines, so it sits dead centre (the font's "×" doesn't)
+export component Cross inherits Path {
+    in property <length> size: 8px;
+    in property <brush> color: white;
+    width: size; height: size;
+    viewbox-width: 10; viewbox-height: 10;
+    commands: "M 1 1 L 9 9 M 9 1 L 1 9";
+    stroke: root.color;
+    stroke-width: max(1.4px, root.size / 6);
+    stroke-line-cap: round;
+}
+
 // Small round × button
 export component CloseDot inherits Rectangle {
     callback clicked();
@@ -25,11 +37,12 @@ export component CloseDot inherits Rectangle {
     border-radius: size / 2;
     background: dot.has-hover ? #e5484d : (Palette.t.dark ? #3a3a42 : #6b6b75);
     border-width: 1px; border-color: #ffffff30;
+    drop-shadow-blur: 4px; drop-shadow-color: #00000040; drop-shadow-offset-y: 1px;
     animate background { duration: 100ms; }
-    Text { text: "\u{00D7}"; color: white; font-size: root.size * 0.72; font-weight: 700;
-           horizontal-alignment: center; vertical-alignment: center; }
+    Cross { size: root.size * 0.38; color: white; }
     dot := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
+
 
 
 // A small pill-shaped button
